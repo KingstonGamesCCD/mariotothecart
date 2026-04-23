@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Mario Kart: Rock Odyssey - PowerUps</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.min.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
+    <style>
+        body { margin: 0; overflow: hidden; font-family: 'Arial Black', sans-serif; background: #87ceeb; }
+        #ui-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; pointer-events: none; z-index: 10; }
+        .menu-box { background: rgba(255, 255, 255, 0.98); padding: 30px; border: 8px solid #333; border-radius: 30px; text-align: center; color: #222; pointer-events: all; box-shadow: 0 15px 50px rgba(0,0,0,0.5); min-width: 400px; }
+        
+        #hud { position: absolute; top: 20px; left: 20px; color: #fff; z-index: 5; display: none; pointer-events: none; }
+        .hud-card { background: rgba(0,0,0,0.8); padding: 15px; border-radius: 15px; border: 3px solid #888; }
+        
+        #item-slot { width: 80px; height: 80px; background: rgba(255,255,255,0.2); border: 4px solid gold; border-radius: 10px; margin-top: 10px; display: flex; align-items: center; justify-content: center; }
+        #item-slot img { width: 70px; height: 70px; object-fit: contain; }
+
+        .btn { background: #ff004c; color: white; border: none; padding: 15px 30px; font-size: 20px; border-radius: 50px; cursor: pointer; margin: 10px; box-shadow: 0 6px 0 #a00030; pointer-events: all; }
+        
+        .char-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-top: 15px; }
+        .char-card { border: 3px solid #aaa; padding: 5px; cursor: pointer; border-radius: 10px; background: #eee; }
+        .char-card.selected { border-color: #ff004c; background: #fff; box-shadow: 0 0 10px #ff004c; }
+        
+        #finish-screen { position: absolute; top: 20%; color: gold; font-size: 80px; text-shadow: 4px 4px #000; width: 100%; text-align: center; display: none; }
+    </style>
+</head>
+<body onclick="initAudio()">
+
+<div id="hud">
+    <div class="hud-card">
+        <span id="rank" style="font-size:40px; color:#ffeb3b;">--</span><br>
+        TIME: <span id="timer-display">00:00</span><br>
+        SPEED: <span id="speed-display">0</span> KM/H
+        <div id="item-slot"><img id="item-img" src=""></div>
+        <small style="color:#aaa">Press SPACE to use</small>
+    </div>
+</div>
+
+<div id="finish-screen">FINISH!</div>
+
+<div id="ui-layer">
+    <div id="lobby" class="menu-box">
+        <h1>MARIO KART</h1>
+        <h2 style="color: #ff004c;">ROCK ODYSSEY</h2>
+        <div id="p-count" style="font-size:30px; margin: 15px 0;">Connecting...</div>
+        <button id="start-early-btn" class="btn" style="display:none; background:#28a745; box-shadow: 0 6px 0 #1e7e34;" onclick="triggerStartEarly()">START NOW</button>
+    </div>
+
+    <div id="selection" class="menu-box" style="display:none;">
+        <h2>SELECT RACER</h2>
+        <div id="sel-timer" style="font-size: 25px; color: #ff004c;">15</div>
+        <div class="char-grid" id="char-container"></div>
+    </div>
+</div>
+
+<audio id="bgm" loop><source src="uploaded:Sonic R 06.wav" type="audio/wav"></audio>
+
+<script>
+const firebaseConfig = {
+    apiKey: "AIzaSyBunoQ_AvkHZyG6Q27XH7AHUNk2LrpfCq0",
+    authDomain: "plantsvszombies-a4c6b.firebaseapp.com",
+    databaseURL: "https://plantsvszombies-a4c6b-default-rtdb.firebaseio.com",
+    projectId: "plantsvszombies-a4c6b",
+    storageBucket: "plantsvszombies-a4c6b.firebasestorage.app",
+    messagingSenderId: "807323640810",
+    appId: "1:807323640810:web:a64d0d694e1fd2c29bc893"
+};
+firebase.initializeApp(firebaseConfig);
+const db = firebase.database();
+const myId = "p_" + Math.random().toString(36).substr(2, 4);
+const GLOBAL_ROOM = "POWERUP_ARENA";
+
+const CHARS = [
+    { id: 'mario', name: 'Mario', img: 'https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcS-JXUZo9L9bvjvl96qztQn5L6jTC9MkKYHMw&s' },
+    { id: 'luigi', name: 'Luigi', img: 'https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSeCdHAO6ais3LVkY2gA1bAstq7uNSGTYmyNA&s' },
+    { id: 'bowser', name: 'Bowser Jr', img: 'https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTq6yoGBC-tByteN0QoJ2wWAkEGtwsSf-wUsw&s' },
+    { id: 'yoshi', name: 'Yoshi', img: 'https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRgx6s3U2sheuf4Wt2ZNZhpPcAt-iSmycx9YQ&s' }
+];
+
+const ITEMS = [
+    { id: 'star', img: 'https://m.media-amazon.com/images/I/61RbmxhaiiL.jpg' },
+    { id: 'shell', img: 'https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSX8u9t6hSyPm6cAKQKQ6G_oIOTuO92o1dORA&s' },
+    { id: 'bomb', img: 'https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRVbF7RZ0XWXW6JSdvVCiMVMDy99nEqugpQ&s' }
+];
+
+// --- SCENE SETUP ---
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x87ceeb);
+const camera = new THREE.PerspectiveCamera(75, window.innerWidth/window.innerHeight, 0.1, 40000);
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(window.innerWidth, window.innerHeight);
+document.body.appendChild(renderer.domElement);
+scene.add(new THREE.AmbientLight(0xffffff, 0.7), new THREE.DirectionalLight(0xffffff, 1.0));
+
+const roadWidth = 180, segLen = 80, totalSegs = 600;
+const itemBoxes = [];
+
+function buildTrack() {
+    const roadMat = new THREE.MeshStandardMaterial({ color: 0x444444 });
+    const rockMat = new THREE.MeshStandardMaterial({ color: 0x665544, flatShading: true });
+    
+    for(let i=0; i<totalSegs; i++) {
+        const z = -i * segLen, x = Math.sin(i * 0.05) * 120;
+        
+        // Road
+        const seg = new THREE.Mesh(new THREE.PlaneGeometry(roadWidth, segLen + 2), roadMat);
+        seg.rotation.x = -Math.PI/2; seg.position.set(x, 0, z);
+        scene.add(seg);
+
+        // Poly Rock Walls
+        if(i % 2 === 0) {
+            const rockL = new THREE.Mesh(new THREE.DodecahedronGeometry(40 + Math.random()*20), rockMat);
+            rockL.position.set(x - roadWidth/2 - 20, 10, z);
+            scene.add(rockL);
+            const rockR = new THREE.Mesh(new THREE.DodecahedronGeometry(40 + Math.random()*20), rockMat);
+            rockR.position.set(x + roadWidth/2 + 20, 10, z);
+            scene.add(rockR);
+        }
+
+        // Item Boxes
+        if(i % 60 === 30) {
+            const box = new THREE.Mesh(new THREE.BoxGeometry(15, 15, 15), new THREE.MeshBasicMaterial({color: 0x00ffff, wireframe:true}));
+            box.position.set(x + (Math.random()-0.5)*100, 10, z);
+            scene.add(box); itemBoxes.push(box);
+        }
+    }
+    
+    // Finish Line
+    const fl = new THREE.Mesh(new THREE.PlaneGeometry(roadWidth, 100), new THREE.MeshBasicMaterial({color:0xffffff, side: THREE.DoubleSide, transparent:true, opacity:0.5}));
+    fl.position.set(Math.sin((totalSegs-1)*0.05)*120, 50, -(totalSegs-1)*segLen);
+    scene.add(fl);
+}
+buildTrack();
+
+// --- STATE ---
+let myKart, velX=0, velZ=0, angle=0, myChar=null, gameState='lobby', myItem=null;
+let startTime, playersData={}, remoteKarts={}, isLeader=false, hasFinished=false;
+const keys = {};
+
+(function init() {
+    const roomRef = db.ref(`rooms/${GLOBAL_ROOM}`);
+    roomRef.once('value', snap => {
+        if(!snap.exists()) { roomRef.set({ state:'lobby', leaderId: myId }); isLeader=true; }
+        roomRef.child(`players/${myId}`).set({ char:null, x:0, z:0, finished:false, hit:false });
+        roomRef.child(`players/${myId}`).onDisconnect().remove();
+
+        roomRef.on('value', s => {
+            const data = s.val() || {};
+            playersData = data.players || {};
+            if(data.leaderId === myId) isLeader = true;
+            
+            const count = Object.keys(playersData).length;
+            document.getElementById('p-count').innerText = `Players: ${count} / 4`;
+
+            if(isLeader && data.state==='lobby') {
+                if(count >= 4) triggerStartEarly();
+                else if(count >= 2) document.getElementById('start-early-btn').style.display = 'block';
+            }
+
+            if(data.state==='selection' && gameState==='lobby') {
+                gameState='selection';
+                document.getElementById('lobby').style.display='none';
+                document.getElementById('selection').style.display='block';
+                runSelection();
+            }
+            if(data.state==='racing' && gameState==='selection') startRace();
+
+            // Item Effects Listener
+            if(playersData[myId]?.hit) {
+                velZ = 0; velX = 0;
+                db.ref(`rooms/${GLOBAL_ROOM}/players/${myId}`).update({hit: false});
+            }
+
+            // Sync Others
+            Object.keys(playersData).forEach(id => {
+                if(id !== myId) {
+                    const p = playersData[id];
+                    if(!remoteKarts[id] && p.char) {
+                        const d = CHARS.find(c => c.id === p.char) || CHARS[0];
+                        remoteKarts[id] = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.TextureLoader().load(d.img) }));
+                        remoteKarts[id].scale.set(22, 16, 1); scene.add(remoteKarts[id]);
+                    }
+                    if(remoteKarts[id]) remoteKarts[id].position.set(p.x, 8, p.z);
+                }
+            });
+        });
+    });
+})();
+
+function triggerStartEarly() { db.ref(`rooms/${GLOBAL_ROOM}`).update({state:'selection'}); }
+
+function runSelection() {
+    let t = 15;
+    const itv = setInterval(() => {
+        t--; document.getElementById('sel-timer').innerText = t;
+        const taken = Object.values(playersData).map(p => p.char).filter(c => c);
+        const container = document.getElementById('char-container');
+        container.innerHTML = '';
+        CHARS.forEach(c => {
+            const isT = taken.includes(c.id) && myChar !== c.id;
+            const div = document.createElement('div');
+            div.className = `char-card ${isT ? 'taken' : ''} ${myChar === c.id ? 'selected' : ''}`;
+            div.innerHTML = `<img src="${c.img}" width="80"><br>${c.name}`;
+            div.onclick = () => { myChar = c.id; db.ref(`rooms/${GLOBAL_ROOM}/players/${myId}`).update({char:c.id}); };
+            container.appendChild(div);
+        });
+        if(t <= 0) { clearInterval(itv); if(isLeader) db.ref(`rooms/${GLOBAL_ROOM}`).update({state:'racing'}); }
+    }, 1000);
+}
+
+function startRace() {
+    gameState = 'racing';
+    document.getElementById('selection').style.display = 'none';
+    document.getElementById('hud').style.display = 'block';
+    const d = CHARS.find(c => c.id === (myChar || 'mario'));
+    myKart = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.TextureLoader().load(d.img) }));
+    myKart.scale.set(22, 16, 1); myKart.position.set(0, 8, 0);
+    scene.add(myKart);
+    startTime = Date.now();
+}
+
+function useItem() {
+    if(!myItem) return;
+    const id = myItem.id;
+    if(id === 'star') { velZ -= 20; }
+    if(id === 'bomb') {
+        Object.keys(playersData).forEach(pId => {
+            if(pId !== myId) db.ref(`rooms/${GLOBAL_ROOM}/players/${pId}`).update({hit: true});
+        });
+    }
+    if(id === 'shell') {
+        const others = Object.keys(playersData).filter(pId => pId !== myId);
+        if(others.length > 0) db.ref(`rooms/${GLOBAL_ROOM}/players/${others[0]}`).update({hit: true});
+    }
+    myItem = null;
+    document.getElementById('item-img').src = "";
+}
+
+function animate() {
+    requestAnimationFrame(animate);
+    if (gameState === 'racing' && myKart) {
+        if(!hasFinished) {
+            if(keys['w']) { velZ -= Math.cos(angle)*0.8; velX -= Math.sin(angle)*0.8; }
+            if(keys['a']) angle += 0.06; if(keys['d']) angle -= 0.06;
+            if(keys[' ']) useItem();
+            
+            myKart.position.z += velZ; myKart.position.x += velX;
+            velZ *= 0.96; velX *= 0.96;
+
+            // Wall Collision
+            const zIdx = Math.floor(Math.abs(myKart.position.z)/segLen);
+            const rX = Math.sin(zIdx * 0.05) * 120;
+            if(Math.abs(myKart.position.x - rX) > roadWidth/2 - 10) {
+                myKart.position.x = rX + (myKart.position.x > rX ? 1 : -1) * (roadWidth/2 - 11);
+                velX *= -0.5;
+            }
+
+            // Item Collection
+            itemBoxes.forEach(b => {
+                if(b.visible && myKart.position.distanceTo(b.position) < 20) {
+                    b.visible = false;
+                    myItem = ITEMS[Math.floor(Math.random()*ITEMS.length)];
+                    document.getElementById('item-img').src = myItem.img;
+                    setTimeout(() => b.visible = true, 5000);
+                }
+            });
+
+            // Timer & UI
+            const elapsed = (Date.now() - startTime)/1000;
+            document.getElementById('timer-display').innerText = `${Math.floor(elapsed/60)}:${(elapsed%60).toFixed(2)}`;
+            document.getElementById('speed-display').innerText = Math.abs(velZ*120).toFixed(0);
+
+            // Finish check
+            if(myKart.position.z < -(totalSegs-1)*segLen) {
+                hasFinished = true;
+                db.ref(`rooms/${GLOBAL_ROOM}/players/${myId}`).update({finished: true});
+                document.getElementById('finish-screen').style.display = 'block';
+            }
+            
+            camera.position.set(myKart.position.x + Math.sin(angle)*90, 60, myKart.position.z + Math.cos(angle)*90);
+            camera.lookAt(myKart.position);
+            db.ref(`rooms/${GLOBAL_ROOM}/players/${myId}`).update({x:myKart.position.x, z:myKart.position.z});
+        } else {
+            // SPECTATE SYSTEM
+            const sorted = Object.keys(playersData).sort((a,b) => playersData[a].z - playersData[b].z);
+            const first = playersData[sorted[0]];
+            camera.position.set(first.x, 150, first.z + 200);
+            camera.lookAt(first.x, 0, first.z);
+        }
+        
+        const sorted = Object.keys(playersData).sort((a,b) => playersData[a].z - playersData[b].z);
+        document.getElementById('rank').innerText = (sorted.indexOf(myId)+1) + (["st","nd","rd","th"][sorted.indexOf(myId)] || "th");
+    }
+    renderer.render(scene, camera);
+}
+
+function initAudio() { const a = document.getElementById('bgm'); if(a.paused) a.play(); }
+window.addEventListener('keydown', e => keys[e.key.toLowerCase()] = true);
+window.addEventListener('keyup', e => keys[e.key.toLowerCase()] = false);
+animate();
+</script>
+</body>
+</html>
